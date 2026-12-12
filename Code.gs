@@ -138,7 +138,14 @@ function sendOtp_(emailInput) {
     const status = response.getResponseCode();
     if (status < 200 || status >= 300) {
       props.deleteProperty(key);
-      throw new Error('Email could not be sent. Check Resend API key, verified sender and Resend logs.');
+      let detail = '';
+      try {
+        const errorBody = JSON.parse(response.getContentText() || '{}');
+        detail = String(errorBody.message || errorBody.name || '').slice(0, 120);
+      } catch (ignore) {}
+      console.error('Resend error ' + status + ': ' + response.getContentText());
+      throw new Error('Resend rejected the email (HTTP ' + status + '). ' +
+        (detail || 'Check the verified sender, API key and Resend logs.'));
     }
     return { message: 'OTP sent to your email. It expires in 10 minutes.' };
   } finally {
@@ -151,33 +158,42 @@ function verifyOtp_(emailInput, otpInput) {
   const otp = String(otpInput || '').replace(/\D/g, '');
   if (!/^\d{6}$/.test(otp)) throw new Error('Enter the 6-digit email OTP.');
 
-  const props = PropertiesService.getScriptProperties();
-  const key = 'OTP_' + sha256_(email);
-  const raw = props.getProperty(key);
-  if (!raw) throw new Error('OTP not found. Request a new code.');
-  const record = JSON.parse(raw);
-  if (Date.now() > Number(record.expiresAt)) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const key = 'OTP_' + sha256_(email);
+    const raw = props.getProperty(key);
+    if (!raw) throw new Error('OTP not found. Request a new code.');
+    const record = JSON.parse(raw);
+
+    if (Date.now() > Number(record.expiresAt || 0)) {
+      props.deleteProperty(key);
+      throw new Error('OTP expired. Request a new code.');
+    }
+    if (Number(record.attempts || 0) >= OTP_MAX_ATTEMPTS) {
+      props.deleteProperty(key);
+      throw new Error('Too many incorrect attempts. Request a new OTP.');
+    }
+
+    const expected = sha256_(email + ':' + otp + ':' + props.getProperty('SESSION_SECRET'));
+    if (expected !== record.hash) {
+      record.attempts = Number(record.attempts || 0) + 1;
+      props.setProperty(key, JSON.stringify(record));
+      throw new Error('Incorrect OTP. Please try again.');
+    }
+
     props.deleteProperty(key);
-    throw new Error('OTP expired. Request a new code.');
+    const expiresAt = Date.now() + SESSION_TTL_MS;
+    const payload = { email: email, exp: expiresAt, nonce: Utilities.getUuid() };
+    const encoded = Utilities.base64EncodeWebSafe(JSON.stringify(payload)).replace(/=+$/, '');
+    const signature = Utilities.base64EncodeWebSafe(
+      Utilities.computeHmacSha256Signature(encoded, props.getProperty('SESSION_SECRET'))
+    ).replace(/=+$/, '');
+    return { sessionToken: encoded + '.' + signature, email: email, expiresAt: expiresAt };
+  } finally {
+    lock.releaseLock();
   }
-  if (Number(record.attempts || 0) >= OTP_MAX_ATTEMPTS) {
-    props.deleteProperty(key);
-    throw new Error('Too many incorrect attempts. Request a new OTP.');
-  }
-  const expected = sha256_(email + ':' + otp + ':' + props.getProperty('SESSION_SECRET'));
-  if (expected !== record.hash) {
-    record.attempts = Number(record.attempts || 0) + 1;
-    props.setProperty(key, JSON.stringify(record));
-    throw new Error('Incorrect OTP. Please try again.');
-  }
-  props.deleteProperty(key);
-  const expiresAt = Date.now() + SESSION_TTL_MS;
-  const payload = { email: email, exp: expiresAt, nonce: Utilities.getUuid() };
-  const encoded = Utilities.base64EncodeWebSafe(JSON.stringify(payload)).replace(/=+$/, '');
-  const signature = Utilities.base64EncodeWebSafe(
-    Utilities.computeHmacSha256Signature(encoded, props.getProperty('SESSION_SECRET'))
-  ).replace(/=+$/, '');
-  return { sessionToken: encoded + '.' + signature, email: email, expiresAt: expiresAt };
 }
 
 function verifySession_(token) {
@@ -241,30 +257,55 @@ function saveProfile_(user, input) {
   const neverDonatedBefore = input.neverDonatedBefore === true;
   const consent = input.consent === true;
   const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-  const validYear = /^\d{4}$/.test(lastDonationYear) && Number(lastDonationYear) >= 2000 && Number(lastDonationYear) <= new Date().getFullYear();
+  const validYear = /^\d{4}$/.test(lastDonationYear) &&
+    Number(lastDonationYear) >= 2000 &&
+    Number(lastDonationYear) <= new Date().getFullYear();
 
-  if (!fullName || !fatherName || !address || !consent) throw new Error('Complete all required fields and accept consent.');
-  if (!/^(A|B|AB|O)[+-]$/.test(bloodGroup)) throw new Error('Select a valid blood group.');
-  if (!/^[6-9]\d{9}$/.test(mobile)) throw new Error('Enter a valid 10-digit Indian mobile number.');
+  if (!fullName || !fatherName || !address || !consent) {
+    throw new Error('Complete all required fields and accept consent.');
+  }
+  if (!/^(A|B|AB|O)[+-]$/.test(bloodGroup)) {
+    throw new Error('Select a valid blood group.');
+  }
+  if (!/^[6-9]\d{9}$/.test(mobile)) {
+    throw new Error('Enter a valid 10-digit Indian mobile number.');
+  }
   if (!neverDonatedBefore && (!months.includes(lastDonationMonth) || !validYear)) {
     throw new Error('Select your last donation month and year, or choose Never donated before.');
   }
 
-  const sheet = getSheet_();
-  const row = findRow_(sheet, user.email);
-  const now = new Date();
-  const memberId = row < 0 ? 'SL' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase() : String(sheet.getRange(row, 1).getValue());
-  const created = row < 0 ? now : sheet.getRange(row, 9).getValue();
-  const values = [
-    memberId, user.email, fullName, fatherName, bloodGroup, address, mobile,
-    'Yes', created, now, neverDonatedBefore ? '' : lastDonationMonth,
-    neverDonatedBefore ? '' : lastDonationYear, neverDonatedBefore ? 'Yes' : 'No'
-  ];
-  if (row < 0) sheet.appendRow(values);
-  else sheet.getRange(row, 1, 1, HEADERS.length).setValues([values]);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  let row;
+  let sheet;
+  let isNew = false;
+  try {
+    sheet = getSheet_();
+    row = findRow_(sheet, user.email);
+    const now = new Date();
+    const memberId = row < 0
+      ? 'SL' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase()
+      : String(sheet.getRange(row, 1).getValue());
+    const created = row < 0 ? now : sheet.getRange(row, 9).getValue();
+    const values = [
+      memberId, user.email, fullName, fatherName, bloodGroup, address, mobile,
+      'Yes', created, now, neverDonatedBefore ? '' : lastDonationMonth,
+      neverDonatedBefore ? '' : lastDonationYear, neverDonatedBefore ? 'Yes' : 'No'
+    ];
 
-  if (row < 0) sendWelcomeEmail_(user.email, fullName);
-  return { profile: rowToProfile_(sheet, row < 0 ? sheet.getLastRow() : row, user) };
+    if (row < 0) {
+      isNew = true;
+      sheet.appendRow(values);
+      row = sheet.getLastRow();
+    } else {
+      sheet.getRange(row, 1, 1, HEADERS.length).setValues([values]);
+    }
+  } finally {
+    lock.releaseLock();
+  }
+
+  if (isNew) sendWelcomeEmail_(user.email, fullName);
+  return { profile: rowToProfile_(sheet, row, user) };
 }
 
 function sendWelcomeEmail_(email, name) {

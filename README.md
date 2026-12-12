@@ -1,61 +1,76 @@
-# SaveLife – Blood Donation Website
+# SaveLife – corrected project
 
-Static GitHub Pages frontend with email OTP authentication through Resend, Google Apps Script API, Google Sheets donor storage, member profiles and an admin-only donor directory.
+This package fixes the JavaScript module/configuration conflict in the supplied `cat *` output and routes browser API calls through a Cloudflare Worker so the browser receives explicit CORS headers.
 
-## Files
-- `index.html` – website screens and forms
-- `styles.css` – responsive styling
-- `app.js` – email OTP, donor profile and admin directory
-- `config.example.js` – public Apps Script endpoint only
-- `Code.gs` – backend to deploy in Google Apps Script
-- `CNAME` – custom domain
+## Project files
 
-## 1. Resend setup
-1. Create/sign in to your Resend account.
-2. Verify a sender domain in Resend. Use a sender address on that verified domain for production.
-3. Create an API key. Never put this key in frontend files or GitHub.
+- `index.html`, `styles.css` – public site
+- `app.js`, `config.js` – browser app and API endpoint
+- `Code.gs` – Google Apps Script backend
+- `worker.js` – Cloudflare Worker CORS proxy
+- `CNAME` – GitHub Pages custom domain
 
-## 2. Google Sheet
-Create a private Google Sheet and copy its spreadsheet ID. Do not publish the sheet publicly.
+## Important: deploy the API proxy once
 
-The `Donors` tab uses these columns:
-`Member ID`, `Email`, `Full Name`, `Father's Name`, `Blood Group`, `Address`, `Mobile`, `Consent`, `Created At`, `Updated At`, `Last Donation Month`, `Last Donation Year`, `Never Donated Before`.
+The browser must call the Worker, not Apps Script directly. Apps Script `ContentService` does not let you set arbitrary CORS response headers, which is why a direct browser `fetch()` can fail even when the `/exec` URL opens in a browser.
 
-## 3. Apps Script configuration
-1. Open https://script.google.com/ and create/open the SaveLife project.
+### A. Google Apps Script
+
+1. Open your existing SaveLife Apps Script project.
 2. Replace `Code.gs` with this package's `Code.gs`.
-3. In Project Settings → Script Properties, set:
-   - `SPREADSHEET_ID` = your private Google Sheet ID
-   - `RESEND_API_KEY` = your Resend API key
-   - `EMAIL_FROM` = sender address on your verified Resend domain, e.g. `SaveLife <donors@your-verified-domain>`
-   - `ADMIN_EMAILS` = comma-separated admin email addresses
-   - `SESSION_SECRET` = long random secret (at least 32 characters)
-4. Back up the existing `Donors` sheet before migration.
-5. If the existing sheet has the exact previous 11-column Firebase email schema, run `migrateSheetToEmailOtp()` once from Apps Script. This retains donor data while converting it to the email OTP layout. If your headers differ, stop and map them manually before migration.
-6. Run `setup()` once and approve Google Sheets / external request permissions.
-7. Deploy → New deployment → Web app:
-   - Execute as: Me
-   - Who has access: Anyone
-8. Copy the `/exec` URL into `config.example.js`.
-9. Whenever `Code.gs` changes, Deploy → Manage deployments → Edit → New version → Deploy.
+3. Keep these Script Properties:
+   - `SPREADSHEET_ID` – your private Google Sheet ID
+   - `RESEND_API_KEY` – Resend API key
+   - `EMAIL_FROM` – sender address on your verified Resend domain, e.g. `SaveLife <donors@your-verified-domain>`
+   - `ADMIN_EMAILS` – comma-separated admin email addresses (optional; leave blank if no admin)
+   - `SESSION_SECRET` – random secret with at least 32 characters
+4. The `Donors` tab must have exactly these 13 headers in row 1:
+   `Member ID | Email | Full Name | Father's Name | Blood Group | Address | Mobile | Consent | Created At | Updated At | Last Donation Month | Last Donation Year | Never Donated Before`
+5. If your sheet already has these 13 headers, do **not** run migration. Run `setup()` once.
+6. Deploy > Manage deployments > Edit (pencil) > New version > Deploy.
+7. Confirm the deployment is a Web app, executes as **Me**, and access is **Anyone**.
+8. Copy the deployed `/exec` URL. Do not put secrets in frontend files.
 
-## 4. Website deployment
-1. `config.example.js` contains only the public Apps Script URL. Resend credentials stay in Script Properties.
-2. Upload `index.html`, `styles.css`, `app.js`, `config.example.js`, and `CNAME` to GitHub Pages.
-3. Commit and push to the configured branch.
+### B. Cloudflare Worker (required for browser CORS)
 
-## 5. Login and donor flow
-1. Visitor enters an email address and requests an OTP.
-2. Apps Script sends a six-digit OTP using Resend. OTP expires in 10 minutes; resend is rate-limited and failed attempts are limited.
-3. Visitor verifies the OTP and receives a signed session token.
-4. If no donor profile exists, the profile form is shown. On save, details are stored in the private Google Sheet.
-5. On later logins, the donor's own profile is loaded. Admin donor directory is available only to emails in `ADMIN_EMAILS`.
-6. New donor profile creation sends a welcome email through Resend.
+1. In Cloudflare Dashboard, open **Workers & Pages** and create a Worker named `savelife-api`.
+2. Replace its starter code with `worker.js` from this package and deploy.
+3. In the Worker settings, add a **Variable** named `APPS_SCRIPT_URL` with the deployed Google Apps Script `/exec` URL. It is not a secret, but keep it in Worker configuration rather than frontend source.
+4. Open the Worker **Settings > Domains & Routes** and add the custom domain:
+   `api.savelife.rcstechworld.in`
+   Cloudflare must manage the DNS zone for `rcstechworld.in`.
+5. The Worker must be reachable at `https://api.savelife.rcstechworld.in`.
 
-## Security notes
-- Do not commit `RESEND_API_KEY`, `SESSION_SECRET`, or spreadsheet ID.
+### C. GitHub Pages frontend
+
+1. Upload/replace `index.html`, `styles.css`, `app.js`, `config.js`, and `CNAME` in the repository root.
+2. `config.js` is already set to `https://api.savelife.rcstechworld.in`.
+3. Commit and push to the GitHub Pages branch.
+4. Wait for GitHub Pages deployment, then open `https://savelife.rcstechworld.in` in a private/incognito window or hard refresh.
+
+## Test sequence
+
+1. Open `https://api.savelife.rcstechworld.in` in a browser: it may show `Method not allowed`; that is expected because the proxy accepts POST/OPTIONS.
+2. Open the website, request OTP, and check inbox/spam.
+3. Verify OTP, save profile, log out, and log in again.
+4. Confirm an admin account listed in `ADMIN_EMAILS` can see the donor directory; a non-admin cannot call `listDonors`.
+5. If OTP email fails, check Apps Script Executions and Resend Logs. The backend now returns a more useful Resend rejection message.
+
+## Safety / data notes
+
+- Never commit `RESEND_API_KEY`, `SESSION_SECRET`, or the private Sheet ID.
 - Keep the Google Sheet private.
-- Use a verified Resend sender domain for reliable production delivery.
-- The OTP session is signed server-side and expires after seven days.
-- The donor directory is restricted server-side to `ADMIN_EMAILS`.
-- This is a donor directory, not a medical eligibility checker or emergency dispatch service.
+- Back up the Donors tab before changing headers or migrating.
+- The migration function only accepts the exact old 11-column Firebase schema. Do not run it on the 13-column schema.
+- Donor contact information is sensitive. Restrict admin access and share details only for legitimate donation coordination.
+- SaveLife is a donor directory, not an emergency medical service or medical eligibility checker.
+
+## Git commands
+
+```bash
+git add index.html styles.css app.js config.js Code.gs worker.js README.md CNAME
+git commit -m "Fix SaveLife OTP login and API integration"
+git push origin main
+```
+
+If your deployment branch is not `main`, push to the configured GitHub Pages branch instead.

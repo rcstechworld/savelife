@@ -1,5 +1,4 @@
-import { APPS_SCRIPT_URL } from './config.example.js';
-const APPS_SCRIPT_URL = window.APPS_SCRIPT_URL;
+import { API_URL } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 const SESSION_KEY = 'savelife_session_token';
@@ -29,19 +28,30 @@ const showStep = (step) => {
   }[step];
 };
 function validateConfig() {
-  if (!APPS_SCRIPT_URL || APPS_SCRIPT_URL.includes('YOUR_')) {
-    throw new Error('Google Apps Script URL is missing in config.example.js.');
+  if (!API_URL || !/^https:\/\//.test(API_URL) || API_URL.includes('YOUR_')) {
+    throw new Error('API_URL is missing or invalid in config.js.');
   }
 }
 async function api(action, extra = {}) {
-  const response = await fetch(APPS_SCRIPT_URL, {
-    method: 'POST',
-    mode: 'cors',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, sessionToken, ...extra })
-  });
-  if (!response.ok) throw new Error(`Server returned ${response.status}.`);
-  const result = await response.json();
+  let response;
+  try {
+    response = await fetch(API_URL, {
+      method: 'POST',
+      mode: 'cors',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, sessionToken, ...extra })
+    });
+  } catch (error) {
+    throw new Error('Cannot connect to SaveLife API. Check the API proxy URL and Cloudflare Worker deployment.');
+  }
+  const raw = await response.text();
+  let result;
+  try {
+    result = JSON.parse(raw);
+  } catch {
+    throw new Error(`API returned an unreadable response (HTTP ${response.status}).`);
+  }
+  if (!response.ok) throw new Error(result.error || `Server returned ${response.status}.`);
   if (!result.success) throw new Error(result.error || 'Request failed.');
   return result;
 }
@@ -151,7 +161,10 @@ on('emailForm', 'submit', async (event) => {
   try { await sendOtp(); }
   catch (error) { setStatus(error.message, 'error'); }
 });
-on('verifyOtp', 'click', verifyOtp);
+on('verifyOtp', 'click', async () => {
+  try { await verifyOtp(); }
+  catch (error) { setStatus(error.message || 'OTP verification failed.', 'error'); }
+});
 on('resendOtp', 'click', async () => {
   try { $('otp').value = ''; await sendOtp(); }
   catch (error) { setStatus(error.message, 'error'); }
