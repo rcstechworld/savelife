@@ -1,12 +1,10 @@
-// Copy this file to config.js and fill in your Firebase web app settings.
-// Firebase web config is public by design. Protect access with Firebase Auth,
-// authorised domains, API restrictions and the Google Apps Script checks.
+
 export const firebaseConfig = {
-  apiKey: "YOUR_FIREBASE_WEB_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  appId: "YOUR_FIREBASE_APP_ID"
+  apiKey: "AIzaSyBfQxvOi2vQiQ4HxP3N9ue13ionEnCQr6I",
+  authDomain: "savelife-51200.firebaseapp.com",
+  projectId: "savelife-51200",
+  appId: "1:996404636580:web:492134e07d6d817b57ef31"
 };
 
-// Deploy Code.gs as a Google Apps Script Web App and paste its /exec URL here.
-export const APPS_SCRIPT_URL = "YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_EXEC_URL";
+export const APPS_SCRIPT_URL =
+  "https://script.google.com/macros/s/AKfycbwXaucjw35ETkEKjhpLV7oKQOFpQJjEYJzC8YtfnWzKMCXVwPasXP7NhJ538FhQF_C8/exec";
