@@ -1,3 +1,4 @@
+import { APPS_SCRIPT_URL } from './config.example.js';
 const APPS_SCRIPT_URL = window.APPS_SCRIPT_URL;
 
 const $ = (id) => document.getElementById(id);
