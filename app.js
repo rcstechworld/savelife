@@ -1,4 +1,4 @@
-import { firebaseConfig, APPS_SCRIPT_URL } from './config.js';
+import { firebaseConfig, APPS_SCRIPT_URL } from './config.example.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, RecaptchaVerifier, signInWithPhoneNumber, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
