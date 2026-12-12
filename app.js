@@ -15,6 +15,18 @@ import {
 
 const $ = (id) => document.getElementById(id);
 
+function on(id, event, callback) {
+  const element = $(id);
+
+  if (!element) {
+    console.error(`Missing HTML element: #${id}`);
+    return;
+  }
+
+  element.addEventListener(event, callback);
+}
+
+
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
@@ -113,8 +125,8 @@ function setAuthMode(mode) {
   setStatus('');
 }
 
-$('registerMode').addEventListener('click', () => setAuthMode('register'));
-$('loginMode').addEventListener('click', () => setAuthMode('login'));
+on('registerMode', 'click', () => setAuthMode('register'));
+on('loginMode', 'click', () => setAuthMode('login'));
 
 async function loadProfile() {
   setStatus('Checking your donor profile...');
@@ -201,7 +213,7 @@ async function handleAuth(event) {
   }
 }
 
-$('authForm').addEventListener('submit', handleAuth);
+on('authForm', 'submit', handleAuth);
 
 function renderProfile(profile) {
   currentProfile = profile;
@@ -239,7 +251,7 @@ function fillForm(profile = {}) {
   $('consent').checked = Boolean(profile.consent);
 }
 
-$('profileForm').addEventListener('submit', async (event) => {
+on('profileForm', 'submit', async (event) => {
   event.preventDefault();
 
   const profile = {
@@ -285,13 +297,13 @@ $('profileForm').addEventListener('submit', async (event) => {
   }
 });
 
-$('editProfile').addEventListener('click', () => {
+on('editProfile', 'click', () => {
   fillForm(currentProfile);
   showStep('profileStep');
   setStatus('Update your details and save.');
 });
 
-$('logout').addEventListener('click', async () => {
+on('logout', 'click', async () => {
   await signOut(auth);
   currentProfile = null;
   $('adminSection').classList.add('hidden');
@@ -341,25 +353,25 @@ function renderDonors() {
     : '<tr><td colspan="6" class="empty-cell">No matching donors found.</td></tr>';
 }
 
-$('refreshAdmin').addEventListener('click', loadAdmin);
-$('adminSearch').addEventListener('input', renderDonors);
-$('adminBlood').addEventListener('change', renderDonors);
+on('refreshAdmin', 'click', loadAdmin);
+on('adminSearch', 'input', renderDonors);
+on('adminBlood', 'change', renderDonors);
 
 function scrollToForm() {
   $('register').scrollIntoView({ behavior: 'smooth' });
 }
 
-$('heroRegister').addEventListener('click', () => {
+on('heroRegister', 'click', () => {
   setAuthMode('register');
   scrollToForm();
 });
 
-$('heroLogin').addEventListener('click', () => {
+on('heroLogin', 'click', () => {
   setAuthMode('login');
   scrollToForm();
 });
 
-$('loginNav').addEventListener('click', () => {
+on('loginNav', 'click', () => {
   setAuthMode('login');
   scrollToForm();
 });
