@@ -68,8 +68,8 @@
     <article class="step-card">
       <span class="step-number">01</span>
       <div class="step-icon">✉️</div>
-      <h3>Create your account</h3>
-      <p>Register using your email address and verify your email.</p>
+      <h3>Email OTP Login</h3>
+      <p>Enter your email address and verify the one-time code.</p>
     </article>
 
     <article class="step-card">
@@ -92,10 +92,10 @@
   <div class="form-intro">
     <span class="eyebrow">Join the community</span>
     <h2>Become a blood donor</h2>
-    <p>Create your account with email and complete your donor profile.</p>
+    <p>Email OTP Login with email and complete your donor profile.</p>
 
     <ul class="trust-list">
-      <li>✓ Email verification</li>
+      <li>✓ Secure email OTP login</li>
       <li>✓ Your profile can be updated later</li>
       <li>✓ Donor details are visible only to authorised admins</li>
     </ul>
@@ -106,55 +106,27 @@
     <div class="panel-heading">
       <div>
         <span class="eyebrow">Member access</span>
-        <h3 id="authTitle">Create your account</h3>
+        <h3 id="authTitle">Email OTP Login</h3>
       </div>
       <span class="secure-icon">🔒</span>
     </div>
 
     <div id="authStep">
-
-      <div class="auth-tabs">
-        <button id="registerMode" class="btn btn-primary active" type="button">
-          Register
-        </button>
-        <button id="loginMode" class="btn btn-light" type="button">
-          Login
-        </button>
-      </div>
-
-      <p id="authHint" class="form-hint">
-        Create an account using your email address.
-      </p>
-
-      <form id="authForm">
+      <p class="form-hint">Enter your email address. We will send you a one-time login code.</p>
+      <form id="emailForm">
         <label for="email">Email address *</label>
-        <input
-          id="email"
-          type="email"
-          required
-          maxlength="120"
-          placeholder="Enter your email"
-          autocomplete="email"
-        />
-
-        <label for="password">Password *</label>
-        <input
-          id="password"
-          type="password"
-          required
-          minlength="6"
-          placeholder="Enter password (minimum 6 characters)"
-          autocomplete="current-password"
-        />
-
-        <button class="btn btn-primary btn-full" id="authSubmit" type="submit">
-          Create account
-        </button>
+        <input id="email" type="email" required maxlength="120"
+          placeholder="Enter your email" autocomplete="email" />
+        <button class="btn btn-primary btn-full" id="sendOtp" type="submit">Send email OTP</button>
       </form>
-
-      <p class="form-hint">
-        Email verification is required before you can access your donor profile.
-      </p>
+      <div id="otpStep" class="hidden">
+        <label for="otp">6-digit email OTP *</label>
+        <input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code"
+          maxlength="6" pattern="[0-9]{6}" placeholder="Enter 6-digit OTP" />
+        <button class="btn btn-primary btn-full" id="verifyOtp" type="button">Verify OTP &amp; Login</button>
+        <button class="text-button" id="resendOtp" type="button">Send a new OTP</button>
+      </div>
+      <p class="form-hint">OTP is valid for 10 minutes. No Firebase account or password is required.</p>
     </div>
 
     <div id="profileStep" class="hidden">
@@ -195,11 +167,10 @@
           placeholder="House/area, city, district, state"
         ></textarea>
 
-        <label for="neverDonatedBefore" class="consent">
+        <label class="consent">
           <input id="neverDonatedBefore" type="checkbox" />
           <span>I have never donated blood before</span>
         </label>
-
         <div id="lastDonationFields">
           <label for="lastDonationMonth">Last blood donation month *</label>
           <select id="lastDonationMonth">
@@ -209,11 +180,10 @@
             <option>July</option><option>August</option><option>September</option>
             <option>October</option><option>November</option><option>December</option>
           </select>
-
           <label for="lastDonationYear">Last blood donation year *</label>
           <select id="lastDonationYear">
             <option value="">Select year</option>
-                        <option>2026</option>
+            <option>2026</option>
             <option>2025</option>
             <option>2024</option>
             <option>2023</option>

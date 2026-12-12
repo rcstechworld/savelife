@@ -1,108 +1,61 @@
 # SaveLife – Blood Donation Website
 
-A responsive static website with Firebase Email/Password login with email verification, Google Sheets storage via Google Apps Script, member profile management and an admin-only donor directory.
+Static GitHub Pages frontend with email OTP authentication through Resend, Google Apps Script API, Google Sheets donor storage, member profiles and an admin-only donor directory.
 
-## Project files
-
-- `index.html` – website pages and forms
+## Files
+- `index.html` – website screens and forms
 - `styles.css` – responsive styling
-- `app.js` – Firebase email authentication, donor profile and admin directory
-- `config.example.js` – Firebase and Apps Script configuration template
-- `Code.gs` – Google Apps Script API (paste into Apps Script)
-- Donor profile records include last donation month/year or a Never Donated Before flag.
+- `app.js` – email OTP, donor profile and admin directory
+- `config.example.js` – public Apps Script endpoint only
+- `Code.gs` – backend to deploy in Google Apps Script
+- `CNAME` – custom domain
 
-## 1. Create Firebase project and enable Email/Password authentication
+## 1. Resend setup
+1. Create/sign in to your Resend account.
+2. Verify a sender domain in Resend. Use a sender address on that verified domain for production.
+3. Create an API key. Never put this key in frontend files or GitHub.
 
-1. Open https://console.firebase.google.com/ and create a Firebase project.
-2. In **Authentication → Sign-in method**, enable **Email/Password**.
-3. In **Authentication → Settings → Authorized domains**, add your existing website hostname (for example `donors.example.com`). Add `localhost` only for local testing.
-4. In **Project settings → General → Your apps**, create a Web app and copy its Firebase config values (`apiKey`, `authDomain`, `projectId`, `appId`).
-5. Email/Password authentication avoids SMS OTP billing. Enable the Email/Password provider and add your website hostname under Authorized domains.
+## 2. Google Sheet
+Create a private Google Sheet and copy its spreadsheet ID. Do not publish the sheet publicly.
 
-## 2. Create the Google Sheet
+The `Donors` tab uses these columns:
+`Member ID`, `Email`, `Full Name`, `Father's Name`, `Blood Group`, `Address`, `Mobile`, `Consent`, `Created At`, `Updated At`, `Last Donation Month`, `Last Donation Year`, `Never Donated Before`.
 
-1. Create a Google Sheet named `SaveLife Donors`.
-2. Copy the spreadsheet ID from its URL: `https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit`.
-3. Keep the sheet private. Do not publish it to the web or enable public link access.
+## 3. Apps Script configuration
+1. Open https://script.google.com/ and create/open the SaveLife project.
+2. Replace `Code.gs` with this package's `Code.gs`.
+3. In Project Settings → Script Properties, set:
+   - `SPREADSHEET_ID` = your private Google Sheet ID
+   - `RESEND_API_KEY` = your Resend API key
+   - `EMAIL_FROM` = sender address on your verified Resend domain, e.g. `SaveLife <donors@your-verified-domain>`
+   - `ADMIN_EMAILS` = comma-separated admin email addresses
+   - `SESSION_SECRET` = long random secret (at least 32 characters)
+4. Back up the existing `Donors` sheet before migration.
+5. If the existing sheet has the exact previous 11-column Firebase email schema, run `migrateSheetToEmailOtp()` once from Apps Script. This retains donor data while converting it to the email OTP layout. If your headers differ, stop and map them manually before migration.
+6. Run `setup()` once and approve Google Sheets / external request permissions.
+7. Deploy → New deployment → Web app:
+   - Execute as: Me
+   - Who has access: Anyone
+8. Copy the `/exec` URL into `config.example.js`.
+9. Whenever `Code.gs` changes, Deploy → Manage deployments → Edit → New version → Deploy.
 
-## 3. Configure Google Apps Script backend
+## 4. Website deployment
+1. `config.example.js` contains only the public Apps Script URL. Resend credentials stay in Script Properties.
+2. Upload `index.html`, `styles.css`, `app.js`, `config.example.js`, and `CNAME` to GitHub Pages.
+3. Commit and push to the configured branch.
 
-1. Visit https://script.google.com/ and create a new project.
-2. Replace the contents of `Code.gs` with the supplied `Code.gs` file.
-3. Open **Project Settings → Script Properties** and add:
-   - `SPREADSHEET_ID` = your Google Sheet ID
-   - `FIREBASE_API_KEY` = the Firebase Web API key for the same project
-   - `ADMIN_EMAILS` = comma-separated verified admin email addresses
-4. In the Apps Script editor, select and run `setup()` once. Approve the requested Google Sheets permissions. It creates the `Donors` tab and header row.
-5. Select **Deploy → New deployment → Web app**.
-   - Execute as: **Me**
-   - Who has access: **Anyone** (the API itself verifies every Firebase ID token and checks admin email addresses)
-6. Deploy and copy the Web app URL ending in `/exec`.
-7. If you change the Apps Script code later, create a new version via **Deploy → Manage deployments → Edit → New version → Deploy**.
+## 5. Login and donor flow
+1. Visitor enters an email address and requests an OTP.
+2. Apps Script sends a six-digit OTP using Resend. OTP expires in 10 minutes; resend is rate-limited and failed attempts are limited.
+3. Visitor verifies the OTP and receives a signed session token.
+4. If no donor profile exists, the profile form is shown. On save, details are stored in the private Google Sheet.
+5. On later logins, the donor's own profile is loaded. Admin donor directory is available only to emails in `ADMIN_EMAILS`.
+6. New donor profile creation sends a welcome email through Resend.
 
-## 4. Configure the website
-
-1. Copy `config.example.js` to a new file named `config.js`.
-2. Fill in the Firebase values and Apps Script `/exec` URL:
-
-```js
-export const firebaseConfig = {
-  apiKey: "YOUR_FIREBASE_WEB_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  appId: "YOUR_FIREBASE_APP_ID"
-};
-export const APPS_SCRIPT_URL = "https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec";
-```
-
-3. Upload `index.html`, `styles.css`, `app.js` and `config.js` to your existing static hosting. `Code.gs` stays in Google Apps Script and must not be uploaded to the public website.
-4. Serve the website over HTTPS. ES modules and Firebase phone auth will not work reliably from a `file://` URL.
-
-## 5. Local testing
-
-From the project folder, after creating `config.js`, run a local static server, for example:
-
-```bash
-python -m http.server 8000
-```
-
-Open `http://localhost:8000` and ensure `localhost` is in Firebase's authorised domains. For real OTP delivery, Firebase project phone authentication must be configured correctly.
-
-## 6. How it works
-
-- A member creates an account using email/password and verifies the email address.
-- The browser sends the Firebase ID token to Apps Script with each API request.
-- Apps Script validates the token with Firebase Identity Toolkit before reading or writing any donor record.
-- Each Firebase UID has one donor profile. A repeat save updates that member's row instead of creating a duplicate.
-- Only email addresses listed in the `ADMIN_EMAILS` Script Property can call `listDonors`.
-- Donor information is stored in the private Google Sheet. The frontend does not connect directly to the Sheet.
-
-## Security and privacy checklist before launch
-
-- Keep the Google Sheet private; never publish or share it publicly.
-- Use a dedicated admin phone number and restrict who can access that phone/SIM.
-- Keep `ADMIN_EMAILS` and `SPREADSHEET_ID` in Apps Script Script Properties, not in frontend files.
-- Restrict Firebase API key usage where practical, configure authorised domains and SMS region policy, and monitor SMS quotas/billing.
-- Add a privacy notice and a process for donor data correction/deletion before collecting real data. Collect only the details you genuinely need.
-- Do not expose the admin directory publicly. Treat donor contact details as personal information and share them only with authorised coordinators for a legitimate blood request.
-- This project is a donor directory, not a medical eligibility checker or emergency dispatch service. Donors must independently confirm eligibility with a qualified medical professional/hospital.
-
-## Troubleshooting
-
-- **Verification email not received:** Check Firebase Email/Password provider, authorised domain, spam folder and Firebase email templates.
-- **Server setup incomplete:** Recheck Apps Script Script Properties and run `setup()`.
-- **Admin access denied:** Make sure the verified admin email is included in `ADMIN_EMAILS`, then sign out and sign in again.
-- **Changes to Apps Script not reflected:** Deploy a new version of the web app.
-- **Google Apps Script response/CORS issue:** Confirm you are using the deployed `/exec` URL, not the editor URL or `/dev` URL. Host the site over HTTPS and test in a current browser.
-
-## Last blood donation fields
-
-The donor profile form asks for the last blood donation month and year. If the donor has never donated, they can select **I have never donated blood before**. The backend stores these values in the `Last Donation Month`, `Last Donation Year`, and `Never Donated Before` columns.
-
-## Sheet migration before deploying this version
-
-1. Back up the `Donors` sheet.
-2. This version's `setup()` supports an existing sheet with the exact 11-column schema from the previous SaveLife Email Authentication Backend and appends the three donation-history columns.
-3. If your sheet still has the original older 9-column phone-auth schema or different headers, do not run `setup()` yet. Share the first-row header names so the migration can be mapped safely.
-4. In Apps Script Script Properties, keep `SPREADSHEET_ID`, `FIREBASE_API_KEY`, and `ADMIN_EMAILS`. Do not put secrets in frontend files.
-5. Deploy a new Apps Script version after updating `Code.gs`.
+## Security notes
+- Do not commit `RESEND_API_KEY`, `SESSION_SECRET`, or spreadsheet ID.
+- Keep the Google Sheet private.
+- Use a verified Resend sender domain for reliable production delivery.
+- The OTP session is signed server-side and expires after seven days.
+- The donor directory is restricted server-side to `ADMIN_EMAILS`.
+- This is a donor directory, not a medical eligibility checker or emergency dispatch service.
