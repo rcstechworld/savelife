@@ -1,377 +1,269 @@
 /**
- * SaveLife Email OTP API
- * Script Properties required:
- * SPREADSHEET_ID, RESEND_API_KEY, EMAIL_FROM, ADMIN_EMAILS, SESSION_SECRET
+ * SaveLife backend — Google Apps Script + Google Sheets
+ * Deploy as Web App: Execute as Me; access: Anyone.
+ * Set Script Properties:
+ *   SPREADSHEET_ID = your Google Sheet ID
+ *   ADMIN_EMAILS = admin1@example.com,admin2@example.com
+ * Run setup() once before deployment.
  */
-const SHEET_NAME = 'Donors';
-const OLD_HEADERS = [
-  'Member ID', 'Firebase UID', 'Email', 'Full Name',
-  "Father's Name", 'Blood Group', 'Address', 'Mobile',
-  'Consent', 'Created At', 'Updated At'
-];
-const HEADERS = [
-  'Member ID', 'Email', 'Full Name', "Father's Name", 'Blood Group',
-  'Address', 'Mobile', 'Consent', 'Created At', 'Updated At',
-  'Last Donation Month', 'Last Donation Year', 'Never Donated Before'
-];
-const OTP_TTL_MS = 10 * 60 * 1000;
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const OTP_RESEND_WAIT_MS = 60 * 1000;
-const OTP_MAX_ATTEMPTS = 5;
+const CONFIG = {
+  DONORS_SHEET: "Donors",
+  USERS_SHEET: "Users",
+  SESSION_HOURS: 72,
+  PASSWORD_ROUNDS: 12000,
+  DONOR_HEADERS: [
+    "Donor ID", "Email", "Full Name", "Father Name", "Blood Group",
+    "Date of Birth", "Gender", "Mobile", "Address", "City", "State",
+    "Pincode", "Last Donation Date", "Available to Donate",
+    "Created At", "Updated At"
+  ],
+  USER_HEADERS: ["Email", "Password Salt", "Password Hash", "Created At"]
+};
 
 function doGet() {
-  return json_({ success: true, service: 'SaveLife Email OTP API' });
+  return HtmlService.createHtmlOutput("SaveLife API is running.");
 }
 
+/**
+ * CORS-free form/iframe bridge:
+ * Frontend POSTs a hidden form to this web app. The response posts the result
+ * back to the top-level website using window.top.postMessage.
+ */
 function doPost(e) {
+  let payload = {};
+  let nonce = "";
   try {
-    const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    const action = String(body.action || '');
-    let result;
-
-    if (action === 'sendOtp') result = sendOtp_(body.email);
-    else if (action === 'verifyOtp') result = verifyOtp_(body.email, body.otp);
-    else {
-      const user = verifySession_(body.sessionToken);
-      if (action === 'getProfile') result = getProfile_(user);
-      else if (action === 'saveProfile') result = saveProfile_(user, body.profile || {});
-      else if (action === 'listDonors') result = listDonors_(user);
-      else throw new Error('Unsupported action.');
-    }
-    return json_(Object.assign({ success: true }, result || {}));
+    payload = JSON.parse((e && e.parameter && e.parameter.payload) || "{}");
+    nonce = String(payload.nonce || "");
+    const result = route_(payload);
+    return bridgeResponse_({ nonce: nonce, ok: true, data: result });
   } catch (err) {
-    return json_({ success: false, error: safeError_(err) });
+    return bridgeResponse_({
+      nonce: nonce,
+      ok: false,
+      error: safeMessage_(err)
+    });
+  }
+}
+
+function bridgeResponse_(obj) {
+  const json = JSON.stringify(obj).replace(/</g, "\\u003c");
+  const html = '<!doctype html><html><body><script>' +
+    'window.top.postMessage(' + json + ',"*");' +
+    '</script>SaveLife response</body></html>';
+  return HtmlService.createHtmlOutput(html)
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function route_(p) {
+  const action = String(p.action || "");
+  switch (action) {
+    case "register": return register_(p);
+    case "login": return login_(p);
+    case "getProfile": return getProfile_(p);
+    case "saveProfile": return saveProfile_(p);
+    case "listDonors": return listDonors_(p);
+    default: throw new Error("Invalid action.");
   }
 }
 
 function setup() {
-  const props = PropertiesService.getScriptProperties();
-  ['SPREADSHEET_ID', 'RESEND_API_KEY', 'EMAIL_FROM', 'SESSION_SECRET'].forEach(k => {
-    if (!props.getProperty(k)) throw new Error(k + ' is missing in Script Properties.');
-  });
-  const ss = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
-  let sheet = ss.getSheetByName(SHEET_NAME);
-  if (!sheet) sheet = ss.insertSheet(SHEET_NAME);
-
-  if (sheet.getLastRow() === 0) {
-    sheet.appendRow(HEADERS);
-  } else {
-    const existing = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
-    if (existing.join('|') === OLD_HEADERS.join('|')) {
-      // Keep the old Firebase UID column for audit/history; append new donation columns only.
-      // New email OTP schema is created in a separate, clearly labelled layout.
-      throw new Error('Your existing sheet uses the old Firebase schema. Back it up, then run migrateSheetToEmailOtp() once.');
-    }
-    if (existing.join('|') !== HEADERS.join('|')) {
-      throw new Error('Donors headers do not match the SaveLife Email OTP schema. Back up and inspect row 1 before setup.');
-    }
-  }
-  sheet.setFrozenRows(1);
-  sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
-  return 'SaveLife Email OTP sheet is ready.';
-}
-
-function migrateSheetToEmailOtp() {
-  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  if (!id) throw new Error('SPREADSHEET_ID is missing.');
+  const id = PropertiesService.getScriptProperties().getProperty("SPREADSHEET_ID");
+  if (!id) throw new Error("Set SPREADSHEET_ID in Apps Script Project Settings first.");
   const ss = SpreadsheetApp.openById(id);
-  const sheet = ss.getSheetByName(SHEET_NAME);
-  if (!sheet || sheet.getLastRow() === 0) throw new Error('Donors sheet is empty or missing.');
-  const existing = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
-  if (existing.join('|') !== OLD_HEADERS.join('|')) {
-    throw new Error('Migration stopped: expected the exact previous 11-column Firebase email schema.');
-  }
-  const oldRows = sheet.getLastRow() > 1
-    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, OLD_HEADERS.length).getValues()
-    : [];
-  const newRows = oldRows.map(r => [
-    r[0], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], '', '', ''
-  ]);
-  sheet.clearContents();
-  sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
-  if (newRows.length) sheet.getRange(2, 1, newRows.length, HEADERS.length).setValues(newRows);
-  sheet.setFrozenRows(1);
-  sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
-  return 'Migrated ' + newRows.length + ' donor rows to the email OTP schema.';
+  ensureSheet_(ss, CONFIG.DONORS_SHEET, CONFIG.DONOR_HEADERS);
+  ensureSheet_(ss, CONFIG.USERS_SHEET, CONFIG.USER_HEADERS);
+  return "SaveLife sheets are ready.";
 }
 
-function sendOtp_(emailInput) {
-  const email = normalizeEmail_(emailInput);
-  const props = PropertiesService.getScriptProperties();
-  const apiKey = props.getProperty('RESEND_API_KEY');
-  const from = props.getProperty('EMAIL_FROM');
-  if (!apiKey || !from) throw new Error('Resend configuration is missing in Script Properties.');
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const key = 'OTP_' + sha256_(email);
-    const old = JSON.parse(props.getProperty(key) || 'null');
-    const now = Date.now();
-    if (old && now - Number(old.sentAt || 0) < OTP_RESEND_WAIT_MS) {
-      throw new Error('Please wait 60 seconds before requesting another OTP.');
-    }
-
-    const otp = String(Math.floor(100000 + Math.random() * 900000));
-    const record = {
-      hash: sha256_(email + ':' + otp + ':' + props.getProperty('SESSION_SECRET')),
-      expiresAt: now + OTP_TTL_MS,
-      sentAt: now,
-      attempts: 0
-    };
-    props.setProperty(key, JSON.stringify(record));
-
-    const payload = {
-      from: from,
-      to: [email],
-      subject: 'Your SaveLife login OTP',
-      text: 'Your SaveLife verification code is ' + otp + '. It expires in 10 minutes. If you did not request this code, ignore this email.',
-      html: '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px"><h2 style="color:#b91c2c">SaveLife</h2><p>Your email verification code is:</p><div style="font-size:32px;font-weight:bold;letter-spacing:8px;padding:16px;background:#fff5f5;border-radius:10px;text-align:center">' + otp + '</div><p>This code expires in 10 minutes. If you did not request it, you can ignore this email.</p><p>Donate Blood. Spread Humanity. Save Lives.</p></div>'
-    };
-    const response = UrlFetchApp.fetch('https://api.resend.com/emails', {
-      method: 'post',
-      contentType: 'application/json',
-      headers: { Authorization: 'Bearer ' + apiKey },
-      payload: JSON.stringify(payload),
-      muteHttpExceptions: true
-    });
-    const status = response.getResponseCode();
-    if (status < 200 || status >= 300) {
-      props.deleteProperty(key);
-      let detail = '';
-      try {
-        const errorBody = JSON.parse(response.getContentText() || '{}');
-        detail = String(errorBody.message || errorBody.name || '').slice(0, 120);
-      } catch (ignore) {}
-      console.error('Resend error ' + status + ': ' + response.getContentText());
-      throw new Error('Resend rejected the email (HTTP ' + status + '). ' +
-        (detail || 'Check the verified sender, API key and Resend logs.'));
-    }
-    return { message: 'OTP sent to your email. It expires in 10 minutes.' };
-  } finally {
-    lock.releaseLock();
+function ensureSheet_(ss, name, headers) {
+  let sh = ss.getSheetByName(name);
+  if (!sh) sh = ss.insertSheet(name);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sh.setFrozenRows(1);
+    return;
+  }
+  const current = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), headers.length))
+    .getDisplayValues()[0].slice(0, headers.length);
+  if (headers.some((h, i) => current[i] !== h)) {
+    throw new Error("Header mismatch in " + name + ". Rename/back up the old sheet before setup; no data was changed.");
   }
 }
 
-function verifyOtp_(emailInput, otpInput) {
-  const email = normalizeEmail_(emailInput);
-  const otp = String(otpInput || '').replace(/\D/g, '');
-  if (!/^\d{6}$/.test(otp)) throw new Error('Enter the 6-digit email OTP.');
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const props = PropertiesService.getScriptProperties();
-    const key = 'OTP_' + sha256_(email);
-    const raw = props.getProperty(key);
-    if (!raw) throw new Error('OTP not found. Request a new code.');
-    const record = JSON.parse(raw);
-
-    if (Date.now() > Number(record.expiresAt || 0)) {
-      props.deleteProperty(key);
-      throw new Error('OTP expired. Request a new code.');
-    }
-    if (Number(record.attempts || 0) >= OTP_MAX_ATTEMPTS) {
-      props.deleteProperty(key);
-      throw new Error('Too many incorrect attempts. Request a new OTP.');
-    }
-
-    const expected = sha256_(email + ':' + otp + ':' + props.getProperty('SESSION_SECRET'));
-    if (expected !== record.hash) {
-      record.attempts = Number(record.attempts || 0) + 1;
-      props.setProperty(key, JSON.stringify(record));
-      throw new Error('Incorrect OTP. Please try again.');
-    }
-
-    props.deleteProperty(key);
-    const expiresAt = Date.now() + SESSION_TTL_MS;
-    const payload = { email: email, exp: expiresAt, nonce: Utilities.getUuid() };
-    const encoded = Utilities.base64EncodeWebSafe(JSON.stringify(payload)).replace(/=+$/, '');
-    const signature = Utilities.base64EncodeWebSafe(
-      Utilities.computeHmacSha256Signature(encoded, props.getProperty('SESSION_SECRET'))
-    ).replace(/=+$/, '');
-    return { sessionToken: encoded + '.' + signature, email: email, expiresAt: expiresAt };
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function verifySession_(token) {
-  if (!token || String(token).indexOf('.') < 1) throw new Error('Your session has expired. Please request a new email OTP.');
-  const parts = String(token).split('.');
-  const props = PropertiesService.getScriptProperties();
-  const secret = props.getProperty('SESSION_SECRET');
-  if (!secret) throw new Error('SESSION_SECRET is missing.');
-  const expected = Utilities.base64EncodeWebSafe(
-    Utilities.computeHmacSha256Signature(parts[0], secret)
-  ).replace(/=+$/, '');
-  if (expected !== parts[1]) throw new Error('Invalid session. Please login again.');
-  const payload = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
-  if (!payload.email || Date.now() > Number(payload.exp || 0)) throw new Error('Your session has expired. Please login again.');
-  return { email: normalizeEmail_(payload.email) };
-}
-
-function normalizeEmail_(value) {
-  const email = String(value || '').trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) {
-    throw new Error('Enter a valid email address.');
-  }
-  return email;
-}
-
-function getSheet_() {
-  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  if (!id) throw new Error('SPREADSHEET_ID is missing.');
-  const sheet = SpreadsheetApp.openById(id).getSheetByName(SHEET_NAME);
-  if (!sheet) throw new Error('Donors sheet not found. Run setup() or the migration function.');
-  return sheet;
-}
-
-function isAdmin_(email) {
-  const raw = PropertiesService.getScriptProperties().getProperty('ADMIN_EMAILS') || '';
-  return raw.split(',').map(v => v.trim().toLowerCase()).filter(Boolean).includes(email);
-}
-
-function findRow_(sheet, email) {
-  const last = sheet.getLastRow();
-  if (last < 2) return -1;
-  const emails = sheet.getRange(2, 2, last - 1, 1).getDisplayValues();
-  for (let i = 0; i < emails.length; i++) if (String(emails[i][0]).toLowerCase() === email) return i + 2;
-  return -1;
-}
-
-function getProfile_(user) {
-  const sheet = getSheet_();
-  const row = findRow_(sheet, user.email);
-  return { profile: row < 0 ? null : rowToProfile_(sheet, row, user) };
-}
-
-function saveProfile_(user, input) {
-  const fullName = clean_(input.fullName, 80);
-  const fatherName = clean_(input.fatherName, 80);
-  const bloodGroup = clean_(input.bloodGroup, 3).toUpperCase();
-  const address = clean_(input.address, 300);
-  const mobile = clean_(input.mobile, 10);
-  const lastDonationMonth = clean_(input.lastDonationMonth, 12);
-  const lastDonationYear = clean_(input.lastDonationYear, 4);
-  const neverDonatedBefore = input.neverDonatedBefore === true;
-  const consent = input.consent === true;
-  const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-  const validYear = /^\d{4}$/.test(lastDonationYear) &&
-    Number(lastDonationYear) >= 2000 &&
-    Number(lastDonationYear) <= new Date().getFullYear();
-
-  if (!fullName || !fatherName || !address || !consent) {
-    throw new Error('Complete all required fields and accept consent.');
-  }
-  if (!/^(A|B|AB|O)[+-]$/.test(bloodGroup)) {
-    throw new Error('Select a valid blood group.');
-  }
-  if (!/^[6-9]\d{9}$/.test(mobile)) {
-    throw new Error('Enter a valid 10-digit Indian mobile number.');
-  }
-  if (!neverDonatedBefore && (!months.includes(lastDonationMonth) || !validYear)) {
-    throw new Error('Select your last donation month and year, or choose Never donated before.');
+function register_(p) {
+  const email = normalizeEmail_(p.email);
+  const password = String(p.password || "");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email.");
+  if (password.length < 8) throw new Error("Password must be at least 8 characters.");
+  const profile = cleanProfile_(p.profile || {});
+  if (!profile.fullName || !profile.mobile || !profile.bloodGroup) {
+    throw new Error("Full name, mobile and blood group are required.");
   }
 
   const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  let row;
-  let sheet;
-  let isNew = false;
+  lock.waitLock(15000);
   try {
-    sheet = getSheet_();
-    row = findRow_(sheet, user.email);
+    const users = sheet_(CONFIG.USERS_SHEET);
+    if (findRow_(users, 1, email)) throw new Error("This email is already registered.");
+    const salt = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
+    const hash = passwordHash_(password, salt);
+    users.appendRow([email, salt, hash, new Date()]);
+    const donorId = "SL" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyMMdd") +
+      Utilities.getUuid().replace(/-/g, "").substring(0, 6).toUpperCase();
     const now = new Date();
-    const memberId = row < 0
-      ? 'SL' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase()
-      : String(sheet.getRange(row, 1).getValue());
-    const created = row < 0 ? now : sheet.getRange(row, 9).getValue();
-    const values = [
-      memberId, user.email, fullName, fatherName, bloodGroup, address, mobile,
-      'Yes', created, now, neverDonatedBefore ? '' : lastDonationMonth,
-      neverDonatedBefore ? '' : lastDonationYear, neverDonatedBefore ? 'Yes' : 'No'
+    const row = [
+      donorId, email, profile.fullName, profile.fatherName, profile.bloodGroup,
+      profile.dateOfBirth, profile.gender, profile.mobile, profile.address,
+      profile.city, profile.state, profile.pincode, profile.lastDonationDate,
+      profile.availableToDonate, now, now
     ];
-
-    if (row < 0) {
-      isNew = true;
-      sheet.appendRow(values);
-      row = sheet.getLastRow();
-    } else {
-      sheet.getRange(row, 1, 1, HEADERS.length).setValues([values]);
-    }
+    sheet_(CONFIG.DONORS_SHEET).appendRow(row);
+    return { token: createSession_(email), profile: profileFromRow_(row) };
   } finally {
     lock.releaseLock();
   }
-
-  if (isNew) sendWelcomeEmail_(user.email, fullName);
-  return { profile: rowToProfile_(sheet, row, user) };
 }
 
-function sendWelcomeEmail_(email, name) {
-  try {
-    const props = PropertiesService.getScriptProperties();
-    const key = props.getProperty('RESEND_API_KEY');
-    const from = props.getProperty('EMAIL_FROM');
-    if (!key || !from) return;
-    UrlFetchApp.fetch('https://api.resend.com/emails', {
-      method: 'post',
-      contentType: 'application/json',
-      headers: { Authorization: 'Bearer ' + key },
-      payload: JSON.stringify({
-        from: from, to: [email], subject: 'Welcome to SaveLife',
-        text: 'Hello ' + name + ', welcome to the SaveLife Donor Bhaichara Community. Donate Blood. Spread Humanity. Save Lives.',
-        html: '<p>Hello ' + escapeHtml_(name) + ',</p><p>Welcome to the SaveLife Donor Bhaichara Community.</p><p>Donate Blood. Spread Humanity. Save Lives.</p>'
-      }),
-      muteHttpExceptions: true
-    });
-  } catch (err) {
-    console.error('Welcome email failed: ' + err);
+function login_(p) {
+  const email = normalizeEmail_(p.email);
+  const password = String(p.password || "");
+  const sh = sheet_(CONFIG.USERS_SHEET);
+  const rowNo = findRow_(sh, 1, email);
+  if (!rowNo) throw new Error("Invalid email or password.");
+  const row = sh.getRange(rowNo, 1, 1, 4).getValues()[0];
+  const actual = passwordHash_(password, String(row[1]));
+  if (!constantTimeEqual_(actual, String(row[2]))) throw new Error("Invalid email or password.");
+  return { token: createSession_(email), profile: getProfileByEmail_(email) };
+}
+
+function getProfile_(p) {
+  const email = verifySession_(p.token);
+  return getProfileByEmail_(email);
+}
+
+function saveProfile_(p) {
+  const email = verifySession_(p.token);
+  const profile = cleanProfile_(p.profile || {});
+  if (!profile.fullName || !profile.mobile || !profile.bloodGroup) {
+    throw new Error("Full name, mobile and blood group are required.");
   }
+  const sh = sheet_(CONFIG.DONORS_SHEET);
+  const rowNo = findRow_(sh, 2, email);
+  if (!rowNo) throw new Error("Donor profile not found.");
+  const existing = sh.getRange(rowNo, 1, 1, CONFIG.DONOR_HEADERS.length).getValues()[0];
+  const row = [
+    existing[0], email, profile.fullName, profile.fatherName, profile.bloodGroup,
+    profile.dateOfBirth, profile.gender, profile.mobile, profile.address,
+    profile.city, profile.state, profile.pincode, profile.lastDonationDate,
+    profile.availableToDonate, existing[14] || new Date(), new Date()
+  ];
+  sh.getRange(rowNo, 1, 1, row.length).setValues([row]);
+  return profileFromRow_(row);
 }
 
-function listDonors_(user) {
-  if (!isAdmin_(user.email)) throw new Error('Admin access denied.');
-  const sheet = getSheet_();
-  const last = sheet.getLastRow();
-  if (last < 2) return { donors: [] };
-  const values = sheet.getRange(2, 1, last - 1, HEADERS.length).getValues();
-  return { donors: values.map(row => ({
-    memberId: String(row[0] || ''), email: String(row[1] || ''),
-    fullName: String(row[2] || ''), fatherName: String(row[3] || ''),
-    bloodGroup: String(row[4] || ''), address: String(row[5] || ''),
-    mobile: String(row[6] || ''), lastDonationMonth: String(row[10] || ''),
-    lastDonationYear: String(row[11] || ''), neverDonatedBefore: String(row[12] || '') === 'Yes',
-    createdAt: row[8] instanceof Date ? Utilities.formatDate(row[8], Session.getScriptTimeZone(), 'dd MMM yyyy') : String(row[8] || '')
-  })) };
+function listDonors_(p) {
+  const email = verifySession_(p.token);
+  const admins = (PropertiesService.getScriptProperties().getProperty("ADMIN_EMAILS") || "")
+    .split(",").map(normalizeEmail_).filter(Boolean);
+  if (admins.indexOf(email) === -1) throw new Error("Admin access required.");
+  const sh = sheet_(CONFIG.DONORS_SHEET);
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, CONFIG.DONOR_HEADERS.length)
+    .getValues().map(profileFromRow_);
 }
 
-function rowToProfile_(sheet, row, user) {
-  const r = sheet.getRange(row, 1, 1, HEADERS.length).getValues()[0];
+function getProfileByEmail_(email) {
+  const sh = sheet_(CONFIG.DONORS_SHEET);
+  const rowNo = findRow_(sh, 2, email);
+  if (!rowNo) throw new Error("Donor profile not found.");
+  return profileFromRow_(sh.getRange(rowNo, 1, 1, CONFIG.DONOR_HEADERS.length).getValues()[0]);
+}
+
+function profileFromRow_(r) {
   return {
-    memberId: String(r[0] || ''), email: user.email, fullName: String(r[2] || ''),
-    fatherName: String(r[3] || ''), bloodGroup: String(r[4] || ''),
-    address: String(r[5] || ''), mobile: String(r[6] || ''),
-    consent: String(r[7] || '') === 'Yes',
-    lastDonationMonth: String(r[10] || ''), lastDonationYear: String(r[11] || ''),
-    neverDonatedBefore: String(r[12] || '') === 'Yes', isAdmin: isAdmin_(user.email)
+    donorId: String(r[0] || ""), email: String(r[1] || ""),
+    fullName: String(r[2] || ""), fatherName: String(r[3] || ""),
+    bloodGroup: String(r[4] || ""), dateOfBirth: dateValue_(r[5]),
+    gender: String(r[6] || ""), mobile: String(r[7] || ""),
+    address: String(r[8] || ""), city: String(r[9] || ""),
+    state: String(r[10] || ""), pincode: String(r[11] || ""),
+    lastDonationDate: dateValue_(r[12]), availableToDonate: String(r[13] || "Yes"),
+    createdAt: dateValue_(r[14]), updatedAt: dateValue_(r[15])
   };
 }
 
-function clean_(value, max) {
-  return String(value || '').replace(/[<>]/g, '').trim().slice(0, max);
+function cleanProfile_(p) {
+  const fields = ["fullName","fatherName","bloodGroup","dateOfBirth","gender","mobile",
+    "address","city","state","pincode","lastDonationDate","availableToDonate"];
+  const o = {};
+  fields.forEach(k => o[k] = String(p[k] == null ? "" : p[k]).trim().substring(0, 500));
+  o.availableToDonate = o.availableToDonate === "No" ? "No" : "Yes";
+  return o;
 }
-function sha256_(value) {
-  return Utilities.base64EncodeWebSafe(
-    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(value))
-  ).replace(/=+$/, '');
+
+function createSession_(email) {
+  const expires = Date.now() + CONFIG.SESSION_HOURS * 3600000;
+  const payload = Utilities.base64EncodeWebSafe(JSON.stringify({ e: email, x: expires }));
+  const secret = PropertiesService.getScriptProperties().getProperty("SESSION_SECRET");
+  if (!secret) throw new Error("Set SESSION_SECRET in Script Properties.");
+  const sig = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(payload, secret));
+  return payload + "." + sig;
 }
-function escapeHtml_(value) {
-  return String(value || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function verifySession_(token) {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 2) throw new Error("Please log in again.");
+  const secret = PropertiesService.getScriptProperties().getProperty("SESSION_SECRET");
+  if (!secret) throw new Error("Server configuration error.");
+  const expected = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(parts[0], secret));
+  if (!constantTimeEqual_(expected, parts[1])) throw new Error("Invalid session. Please log in again.");
+  const data = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
+  if (!data.e || Date.now() > Number(data.x)) throw new Error("Session expired. Please log in again.");
+  return normalizeEmail_(data.e);
 }
-function safeError_(err) {
-  return String(err && err.message ? err.message : 'Unexpected server error.').slice(0, 220);
+
+function passwordHash_(password, salt) {
+  let value = salt + password;
+  for (let i = 0; i < CONFIG.PASSWORD_ROUNDS; i++) {
+    const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, value, Utilities.Charset.UTF_8);
+    value = Utilities.base64EncodeWebSafe(bytes);
+  }
+  return value;
 }
-function json_(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+
+function constantTimeEqual_(a, b) {
+  a = String(a); b = String(b);
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function sheet_(name) {
+  const id = PropertiesService.getScriptProperties().getProperty("SPREADSHEET_ID");
+  if (!id) throw new Error("SPREADSHEET_ID is not configured.");
+  const sh = SpreadsheetApp.openById(id).getSheetByName(name);
+  if (!sh) throw new Error("Missing sheet " + name + ". Run setup() first.");
+  return sh;
+}
+
+function findRow_(sh, col, value) {
+  if (sh.getLastRow() < 2) return 0;
+  const values = sh.getRange(2, col, sh.getLastRow() - 1, 1).getDisplayValues();
+  const target = String(value).toLowerCase();
+  for (let i = 0; i < values.length; i++) {
+    if (String(values[i][0]).toLowerCase() === target) return i + 2;
+  }
+  return 0;
+}
+
+function normalizeEmail_(v) { return String(v || "").trim().toLowerCase(); }
+function dateValue_(v) {
+  if (!v) return "";
+  return v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy-MM-dd") : String(v);
+}
+function safeMessage_(err) {
+  const msg = String(err && err.message || err || "Unexpected error");
+  return msg.substring(0, 240);
 }

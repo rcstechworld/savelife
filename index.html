@@ -1,341 +1,86 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#b91c2c" />
-  <meta name="description" content="SaveLife blood donor community. Register as a donor and help save lives." />
-  <title>SaveLife | Blood Donor Community</title>
-  <link rel="stylesheet" href="styles.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#a51d2d">
+  <meta name="description" content="SaveLife — connect blood donors with people in need.">
+  <title>SaveLife | Blood Donor Network</title>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <header class="topbar">
+    <a class="brand" href="#"><span class="brand-mark">♥</span> SaveLife</a>
+    <nav><a href="#about">About</a><a href="#register">Become a donor</a><button id="navLogin" class="btn btn-outline">Login</button></nav>
+  </header>
 
-<header class="site-header">
-  <a class="brand" href="#home" aria-label="SaveLife home">
-    <span class="brand-mark">♥</span><span>SaveLife</span>
-  </a>
-  <nav>
-    <a href="#how">How it works</a>
-    <a href="#register">Become a donor</a>
-    <button id="loginNav" class="btn btn-outline" type="button">Member Login</button>
-  </nav>
-</header>
-
-<main>
-
-<section class="hero" id="home">
-  <div class="hero-copy">
-    <span class="eyebrow">Managed with care by Neeraj &amp; Team</span>
-    <h1>Join the SaveLife Donor <em>Bhaichara Community.</em></h1>
-    <p>
-      Become a part of a caring community where humanity comes first.
-      Register your details so Neeraj &amp; Team can help connect you
-      with people nearby who need a matching blood group.
-    </p>
-    <div class="hero-actions">
-      <button class="btn btn-primary" id="heroRegister" type="button">
-        Register as a donor <span>→</span>
-      </button>
-      <button class="btn btn-light" id="heroLogin" type="button">
-        Member login
-      </button>
-    </div>
-    <div class="hero-note">
-      <span class="pulse-dot"></span>
-      Donate Blood. Spread Humanity. Save Lives.
-    </div>
-  </div>
-
-  <div class="hero-art" aria-hidden="true">
-    <div class="art-circle circle-one"></div>
-    <div class="art-circle circle-two"></div>
-    <div class="drop">♥</div>
-    <div class="art-caption">
-      <strong>Be the reason</strong>
-      <span>someone smiles again.</span>
-    </div>
-  </div>
-</section>
-
-<section class="steps-section" id="how">
-  <div class="section-heading">
-    <span class="eyebrow">Simple and secure</span>
-    <h2>How SaveLife works</h2>
-    <p>Three simple steps to become part of the donor community.</p>
-  </div>
-
-  <div class="steps-grid">
-    <article class="step-card">
-      <span class="step-number">01</span>
-      <div class="step-icon">✉️</div>
-      <h3>Email OTP Login</h3>
-      <p>Enter your email address and verify the one-time code.</p>
-    </article>
-
-    <article class="step-card">
-      <span class="step-number">02</span>
-      <div class="step-icon">🩸</div>
-      <h3>Add your details</h3>
-      <p>Share your name, blood group and contact details to create your donor profile.</p>
-    </article>
-
-    <article class="step-card">
-      <span class="step-number">03</span>
-      <div class="step-icon">🤝</div>
-      <h3>Help when you can</h3>
-      <p>When a request comes in, an authorised coordinator can find matching donors.</p>
-    </article>
-  </div>
-</section>
-
-<section class="form-section" id="register">
-  <div class="form-intro">
-    <span class="eyebrow">Join the community</span>
-    <h2>Become a blood donor</h2>
-    <p>Email OTP Login with email and complete your donor profile.</p>
-
-    <ul class="trust-list">
-      <li>✓ Secure email OTP login</li>
-      <li>✓ Your profile can be updated later</li>
-      <li>✓ Donor details are visible only to authorised admins</li>
-    </ul>
-  </div>
-
-  <div class="panel" id="authPanel">
-
-    <div class="panel-heading">
-      <div>
-        <span class="eyebrow">Member access</span>
-        <h3 id="authTitle">Email OTP Login</h3>
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">GIVE BLOOD. SAVE LIVES.</p>
+        <h1>Your one donation<br><span>can save lives.</span></h1>
+        <p class="hero-text">Join the SaveLife donor community. Register as a donor and help someone get the blood they need.</p>
+        <div class="hero-actions"><a class="btn btn-primary" href="#register">Register as donor</a><button class="btn btn-light" id="heroLogin">Donor login</button></div>
       </div>
-      <span class="secure-icon">🔒</span>
-    </div>
+      <div class="hero-art" aria-hidden="true"><div class="heart">♥</div><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><span class="drop drop-one"></span><span class="drop drop-two"></span></div>
+    </section>
 
-    <div id="authStep">
-      <p class="form-hint">Enter your email address. We will send you a one-time login code.</p>
-      <form id="emailForm">
-        <label for="email">Email address *</label>
-        <input id="email" type="email" required maxlength="120"
-          placeholder="Enter your email" autocomplete="email" />
-        <button class="btn btn-primary btn-full" id="sendOtp" type="submit">Send email OTP</button>
+    <section class="stats" id="about">
+      <div><strong>One donation</strong><span>can make a difference</span></div>
+      <div><strong>Safe & simple</strong><span>donor registration</span></div>
+      <div><strong>Community first</strong><span>help when it matters</span></div>
+    </section>
+
+    <section class="section" id="register">
+      <div class="section-heading"><p class="eyebrow">JOIN THE NETWORK</p><h2>Become a donor</h2><p>Fill in your details to create your donor profile.</p></div>
+      <form id="registerForm" class="panel form-grid">
+        <label>Full name *<input name="fullName" required maxlength="100"></label>
+        <label>Father's name<input name="fatherName" maxlength="100"></label>
+        <label>Email address *<input name="email" type="email" required autocomplete="email"></label>
+        <label>Password *<input name="password" type="password" minlength="8" required autocomplete="new-password"><small>Minimum 8 characters.</small></label>
+        <label>Blood group *<select name="bloodGroup" required><option value="">Select blood group</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option><option>O+</option><option>O-</option></select></label>
+        <label>Date of birth<input name="dateOfBirth" type="date"></label>
+        <label>Gender<select name="gender"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></label>
+        <label>Mobile number *<input name="mobile" type="tel" required maxlength="15"></label>
+        <label class="wide">Address<input name="address" maxlength="250"></label>
+        <label>City<input name="city" maxlength="80"></label>
+        <label>State<input name="state" maxlength="80"></label>
+        <label>Pincode<input name="pincode" inputmode="numeric" maxlength="10"></label>
+        <label>Last donation date<input name="lastDonationDate" type="date"></label>
+        <label>Available to donate<select name="availableToDonate"><option>Yes</option><option>No</option></select></label>
+        <label class="check wide"><input type="checkbox" name="consent" required> I confirm that the information provided is correct and agree to be contacted for blood donation requests.</label>
+        <div class="wide"><button class="btn btn-primary" type="submit">Create donor profile</button><p class="form-note" id="registerMessage" role="status"></p></div>
       </form>
-      <div id="otpStep" class="hidden">
-        <label for="otp">6-digit email OTP *</label>
-        <input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code"
-          maxlength="6" pattern="[0-9]{6}" placeholder="Enter 6-digit OTP" />
-        <button class="btn btn-primary btn-full" id="verifyOtp" type="button">Verify OTP &amp; Login</button>
-        <button class="text-button" id="resendOtp" type="button">Send a new OTP</button>
-      </div>
-      <p class="form-hint">OTP is valid for 10 minutes. No Firebase account or password is required.</p>
-    </div>
+    </section>
 
-    <div id="profileStep" class="hidden">
-      <div class="signed-in-note">
-        <span>✓</span>
-        <div>
-          <strong>Email verified</strong>
-          <small id="verifiedEmail">Your email is verified</small>
-        </div>
-      </div>
-
-      <form id="profileForm">
-        <label for="fullName">Full name *</label>
-        <input id="fullName" required maxlength="80" placeholder="Enter full name" />
-
-        <label for="fatherName">Father's name *</label>
-        <input id="fatherName" required maxlength="80" placeholder="Enter father's name" />
-
-        <label for="bloodGroup">Blood group *</label>
-        <select id="bloodGroup" required>
-          <option value="">Select blood group</option>
-          <option>A+</option>
-          <option>A-</option>
-          <option>B+</option>
-          <option>B-</option>
-          <option>AB+</option>
-          <option>AB-</option>
-          <option>O+</option>
-          <option>O-</option>
-        </select>
-
-        <label for="address">Address / Area *</label>
-        <textarea
-          id="address"
-          rows="3"
-          required
-          maxlength="300"
-          placeholder="House/area, city, district, state"
-        ></textarea>
-
-        <label class="consent">
-          <input id="neverDonatedBefore" type="checkbox" />
-          <span>I have never donated blood before</span>
-        </label>
-        <div id="lastDonationFields">
-          <label for="lastDonationMonth">Last blood donation month *</label>
-          <select id="lastDonationMonth">
-            <option value="">Select month</option>
-            <option>January</option><option>February</option><option>March</option>
-            <option>April</option><option>May</option><option>June</option>
-            <option>July</option><option>August</option><option>September</option>
-            <option>October</option><option>November</option><option>December</option>
-          </select>
-          <label for="lastDonationYear">Last blood donation year *</label>
-          <select id="lastDonationYear">
-            <option value="">Select year</option>
-            <option>2026</option>
-            <option>2025</option>
-            <option>2024</option>
-            <option>2023</option>
-            <option>2022</option>
-            <option>2021</option>
-            <option>2020</option>
-            <option>2019</option>
-            <option>2018</option>
-            <option>2017</option>
-            <option>2016</option>
-            <option>2015</option>
-            <option>2014</option>
-            <option>2013</option>
-            <option>2012</option>
-            <option>2011</option>
-            <option>2010</option>
-            <option>2009</option>
-            <option>2008</option>
-            <option>2007</option>
-            <option>2006</option>
-            <option>2005</option>
-            <option>2004</option>
-            <option>2003</option>
-            <option>2002</option>
-            <option>2001</option>
-            <option>2000</option>
-          </select>
-        </div>
-
-        <label for="mobile">Mobile number *</label>
-        <div class="phone-input">
-          <span>+91</span>
-          <input
-            id="mobile"
-            type="tel"
-            inputmode="numeric"
-            maxlength="10"
-            required
-            placeholder="10-digit mobile number"
-            autocomplete="tel-national"
-          />
-        </div>
-
-        <p class="form-hint">
-          Mobile number is collected for donor coordination. It is not verified by OTP.
-        </p>
-
-        <label class="consent">
-          <input id="consent" type="checkbox" required />
-          <span>
-            I agree that SaveLife coordinators may use these details
-            to contact me about blood donation requests. *
-          </span>
-        </label>
-
-        <button class="btn btn-primary btn-full" id="saveProfile" type="submit">
-          Save donor profile
-        </button>
+    <section class="section login-section" id="loginSection">
+      <div class="section-heading"><p class="eyebrow">WELCOME BACK</p><h2>Donor login</h2><p>Sign in to view or update your donor profile.</p></div>
+      <form id="loginForm" class="panel narrow">
+        <label>Email address<input name="email" type="email" required autocomplete="username"></label>
+        <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+        <button class="btn btn-primary" type="submit">Login</button>
+        <p class="form-note" id="loginMessage" role="status"></p>
       </form>
-    </div>
+    </section>
 
-    <div id="memberStep" class="hidden">
-      <div class="member-welcome">
-        <div class="avatar">♥</div>
-        <div>
-          <span class="eyebrow">Your account</span>
-          <h3 id="memberName">Welcome</h3>
-          <p id="memberEmail"></p>
-          <p id="memberPhone"></p>
-        </div>
-      </div>
-
-      <div class="profile-summary" id="profileSummary"></div>
-
-      <button class="btn btn-primary btn-full" id="editProfile" type="button">
-        Edit my details
-      </button>
-
-      <button class="btn btn-light btn-full gap-top" id="logout" type="button">
-        Logout
-      </button>
-    </div>
-
-    <div id="status" class="status" role="status" aria-live="polite"></div>
-  </div>
-</section>
-
-<section class="admin-section hidden" id="adminSection">
-  <div class="section-heading admin-heading">
-    <div>
-      <span class="eyebrow">Authorised access</span>
-      <h2>Admin donor directory</h2>
-      <p>Member contact information is private. Share it only for legitimate donation coordination.</p>
-    </div>
-    <button class="btn btn-outline" id="refreshAdmin" type="button">
-      ↻ Refresh
-    </button>
-  </div>
-
-  <div class="admin-toolbar">
-    <input id="adminSearch" type="search" placeholder="Search name, mobile or area" />
-    <select id="adminBlood">
-      <option value="">All blood groups</option>
-      <option>A+</option>
-      <option>A-</option>
-      <option>B+</option>
-      <option>B-</option>
-      <option>AB+</option>
-      <option>AB-</option>
-      <option>O+</option>
-      <option>O-</option>
-    </select>
-    <span id="donorCount" class="count-pill">0 donors</span>
-  </div>
-
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Father's name</th>
-          <th>Blood group</th>
-          <th>Mobile</th>
-          <th>Address</th>
-          <th>Registered</th>
-        </tr>
-      </thead>
-      <tbody id="donorRows">
-        <tr>
-          <td colspan="6" class="empty-cell">
-            Admin data will appear here after login.
-          </td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
-</section>
-
-</main>
-
-<footer>
-  <a class="brand footer-brand" href="#home">
-    <span class="brand-mark">♥</span><span>SaveLife</span>
-  </a>
-  <p>Donate Blood. Spread Humanity. Save Lives.</p>
-  <small class="footer-manager">Managed with care by Neeraj &amp; Team.</small>
-  <small>
-    SaveLife is a donor directory, not an emergency medical service.
-    In an emergency, contact local emergency services or a hospital.
-  </small>
-</footer>
-
-<script type="module" src="app.js"></script>
+    <section class="section hidden" id="profileSection">
+      <div class="section-heading"><p class="eyebrow">MY ACCOUNT</p><h2>Donor profile</h2><p id="donorIdLine"></p></div>
+      <form id="profileForm" class="panel form-grid">
+        <label>Full name *<input name="fullName" required></label><label>Father's name<input name="fatherName"></label>
+        <label>Blood group *<select name="bloodGroup" required><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option><option>O+</option><option>O-</option></select></label>
+        <label>Date of birth<input name="dateOfBirth" type="date"></label>
+        <label>Gender<select name="gender"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></label>
+        <label>Mobile number *<input name="mobile" required></label>
+        <label class="wide">Address<input name="address"></label><label>City<input name="city"></label><label>State<input name="state"></label>
+        <label>Pincode<input name="pincode"></label><label>Last donation date<input name="lastDonationDate" type="date"></label>
+        <label>Available to donate<select name="availableToDonate"><option>Yes</option><option>No</option></select></label>
+        <div class="wide actions"><button class="btn btn-primary" type="submit">Save changes</button><button class="btn btn-outline" type="button" id="logoutBtn">Logout</button><p class="form-note" id="profileMessage" role="status"></p></div>
+      </form>
+    </section>
+    <section class="section hidden" id="adminSection"><div class="section-heading"><p class="eyebrow">ADMIN</p><h2>Donor directory</h2></div><div class="panel table-wrap"><table><thead><tr><th>Donor ID</th><th>Name</th><th>Blood group</th><th>Mobile</th><th>City</th><th>Available</th></tr></thead><tbody id="donorRows"></tbody></table></div></section>
+  </main>
+  <footer><strong>SaveLife</strong><span>Every drop counts. Donate blood, save lives.</span></footer>
+  <div id="toast" class="toast" role="status"></div>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

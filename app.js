@@ -1,269 +1,130 @@
-import { API_URL } from './config.js';
+import { API_URL } from "./config.js";
 
-const $ = (id) => document.getElementById(id);
-const SESSION_KEY = 'savelife_session_token';
-let sessionToken = sessionStorage.getItem(SESSION_KEY) || '';
-let currentEmail = sessionStorage.getItem('savelife_email') || '';
-let currentProfile = null;
-let adminDonors = [];
+const $ = (s) => document.querySelector(s);
+const tokenKey = "savelife_session";
+let token = localStorage.getItem(tokenKey) || "";
+let toastTimer;
 
-function on(id, event, callback) {
-  const element = $(id);
-  if (!element) {
-    console.error(`Missing HTML element: #${id}`);
-    return;
-  }
-  element.addEventListener(event, callback);
+function notify(message, isError = false) {
+  const el = $("#toast");
+  el.textContent = message;
+  el.className = "toast show" + (isError ? " error" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.className = "toast", 4200);
 }
-const setStatus = (message, type = '') => {
-  $('status').textContent = message;
-  $('status').className = `status ${type}`;
-};
-const showStep = (step) => {
-  ['authStep', 'profileStep', 'memberStep'].forEach(id => $(id).classList.toggle('hidden', id !== step));
-  $('authTitle').textContent = {
-    authStep: 'Email OTP Login',
-    profileStep: 'Complete your donor profile',
-    memberStep: 'Member dashboard'
-  }[step];
-};
-function validateConfig() {
-  if (!API_URL || !/^https:\/\//.test(API_URL) || API_URL.includes('YOUR_')) {
-    throw new Error('API_URL is missing or invalid in config.js.');
-  }
+function setMessage(selector, message, error = false) {
+  const el = $(selector); el.textContent = message; el.className = "form-note" + (error ? " error-text" : "");
 }
-async function api(action, extra = {}) {
-  let response;
-  try {
-    response = await fetch(API_URL, {
-      method: 'POST',
-      mode: 'cors',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, sessionToken, ...extra })
-    });
-  } catch (error) {
-    throw new Error('Cannot connect to SaveLife API. Check the API proxy URL and Cloudflare Worker deployment.');
+function show(selector) { $(selector).classList.remove("hidden"); }
+function hide(selector) { $(selector).classList.add("hidden"); }
+
+function api(payload) {
+  if (!API_URL || API_URL.includes("PASTE_YOUR")) {
+    return Promise.reject(new Error("Please set the Apps Script Web App URL in config.js."));
   }
-  const raw = await response.text();
-  let result;
-  try {
-    result = JSON.parse(raw);
-  } catch {
-    throw new Error(`API returned an unreadable response (HTTP ${response.status}).`);
-  }
-  if (!response.ok) throw new Error(result.error || `Server returned ${response.status}.`);
-  if (!result.success) throw new Error(result.error || 'Request failed.');
-  return result;
-}
-function clearSession() {
-  sessionToken = '';
-  currentEmail = '';
-  sessionStorage.removeItem(SESSION_KEY);
-  sessionStorage.removeItem('savelife_email');
-}
-async function sendOtp() {
-  validateConfig();
-  const email = $('email').value.trim().toLowerCase();
-  if (!email) throw new Error('Enter your email address.');
-  $('sendOtp').disabled = true;
-  try {
-    const result = await api('sendOtp', { email });
-    currentEmail = email;
-    $('otpStep').classList.remove('hidden');
-    $('otp').focus();
-    setStatus(result.message || 'OTP sent. Check your inbox and spam folder.', 'success');
-  } finally {
-    $('sendOtp').disabled = false;
-  }
-}
-async function verifyOtp() {
-  const email = $('email').value.trim().toLowerCase();
-  const otp = $('otp').value.trim();
-  if (!email || !/^\d{6}$/.test(otp)) {
-    setStatus('Enter your email and the 6-digit OTP.', 'error');
-    return;
-  }
-  $('verifyOtp').disabled = true;
-  try {
-    const result = await api('verifyOtp', { email, otp });
-    sessionToken = result.sessionToken;
-    currentEmail = result.email;
-    sessionStorage.setItem(SESSION_KEY, sessionToken);
-    sessionStorage.setItem('savelife_email', currentEmail);
-    $('verifiedEmail').textContent = currentEmail;
-    $('memberEmail').textContent = currentEmail;
-    await loadProfile();
-  } catch (error) {
-    setStatus(error.message, 'error');
-  } finally {
-    $('verifyOtp').disabled = false;
-  }
-}
-async function loadProfile() {
-  setStatus('Checking your donor profile...');
-  try {
-    const result = await api('getProfile');
-    if (result.profile) {
-      renderProfile(result.profile);
-      setStatus('You are logged in.', 'success');
-      if (result.profile.isAdmin) await loadAdmin();
-    } else {
-      fillForm();
-      $('verifiedEmail').textContent = currentEmail;
-      showStep('profileStep');
-      setStatus('Email verified. Please complete your donor profile.', 'success');
+  return new Promise((resolve, reject) => {
+    const nonce = crypto.randomUUID();
+    const iframeName = "sl_frame_" + nonce.replaceAll("-", "");
+    const iframe = document.createElement("iframe");
+    iframe.name = iframeName; iframe.hidden = true;
+    const form = document.createElement("form");
+    form.method = "POST"; form.action = API_URL; form.target = iframeName; form.hidden = true;
+    const input = document.createElement("input");
+    input.name = "payload"; input.value = JSON.stringify({ ...payload, nonce });
+    form.appendChild(input);
+    const cleanup = () => { window.removeEventListener("message", onMessage); form.remove(); iframe.remove(); };
+    const timeout = setTimeout(() => { cleanup(); reject(new Error("Server did not respond. Check Apps Script deployment and URL.")); }, 30000);
+    function onMessage(event) {
+      const data = event.data;
+      if (!data || data.nonce !== nonce) return;
+      clearTimeout(timeout); cleanup();
+      if (data.ok) resolve(data.data);
+      else reject(new Error(data.error || "Request failed."));
     }
-  } catch (error) {
-    if (/session|invalid/i.test(error.message)) clearSession();
-    showStep('authStep');
-    setStatus(error.message, 'error');
-  }
+    window.addEventListener("message", onMessage);
+    document.body.append(iframe, form);
+    form.submit();
+  });
 }
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
+
+function formObject(form) { return Object.fromEntries(new FormData(form).entries()); }
+function setBusy(form, busy, label) {
+  const button = form.querySelector('button[type="submit"]');
+  if (!button) return;
+  if (busy) { button.dataset.oldText = button.textContent; button.disabled = true; button.textContent = label || "Please wait..."; }
+  else { button.disabled = false; button.textContent = button.dataset.oldText || "Submit"; }
 }
-function renderProfile(profile) {
-  currentProfile = profile;
-  $('memberName').textContent = `Hello, ${profile.fullName}`;
-  $('memberEmail').textContent = profile.email || currentEmail;
-  $('memberPhone').textContent = profile.mobile || '';
-  const donation = profile.neverDonatedBefore
-    ? 'Never donated before'
-    : `${profile.lastDonationMonth || ''} ${profile.lastDonationYear || ''}`.trim();
-  const rows = [
-    ['Member ID', profile.memberId], ['Email', profile.email],
-    ["Father's name", profile.fatherName], ['Blood group', profile.bloodGroup],
-    ['Address', profile.address], ['Mobile', profile.mobile],
-    ['Last blood donation', donation]
-  ];
-  $('profileSummary').innerHTML = rows.map(([label, value]) =>
-    `<div class="summary-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value || '')}</strong></div>`
-  ).join('');
-  showStep('memberStep');
-  $('adminSection').classList.toggle('hidden', !profile.isAdmin);
+function fillProfile(form, p) {
+  Object.keys(p).forEach(k => {
+    const field = form.elements.namedItem(k);
+    if (field && field.type !== "checkbox") field.value = p[k] || "";
+  });
+  $("#donorIdLine").textContent = "Donor ID: " + p.donorId + " · " + p.email;
 }
-function fillForm(profile = {}) {
-  $('fullName').value = profile.fullName || '';
-  $('fatherName').value = profile.fatherName || '';
-  $('bloodGroup').value = profile.bloodGroup || '';
-  $('address').value = profile.address || '';
-  $('mobile').value = profile.mobile || '';
-  $('consent').checked = Boolean(profile.consent);
-  $('neverDonatedBefore').checked = Boolean(profile.neverDonatedBefore);
-  $('lastDonationMonth').value = profile.lastDonationMonth || '';
-  $('lastDonationYear').value = profile.lastDonationYear || '';
-  $('lastDonationFields').classList.toggle('hidden', Boolean(profile.neverDonatedBefore));
+function showLoggedIn(p) {
+  hide("#loginSection"); hide("#register"); show("#profileSection");
+  fillProfile($("#profileForm"), p);
+  loadAdmin();
 }
-on('emailForm', 'submit', async (event) => {
-  event.preventDefault();
-  try { await sendOtp(); }
-  catch (error) { setStatus(error.message, 'error'); }
-});
-on('verifyOtp', 'click', async () => {
-  try { await verifyOtp(); }
-  catch (error) { setStatus(error.message || 'OTP verification failed.', 'error'); }
-});
-on('resendOtp', 'click', async () => {
-  try { $('otp').value = ''; await sendOtp(); }
-  catch (error) { setStatus(error.message, 'error'); }
-});
-on('otp', 'input', () => { $('otp').value = $('otp').value.replace(/\D/g, '').slice(0, 6); });
-on('neverDonatedBefore', 'change', () => {
-  const never = $('neverDonatedBefore').checked;
-  $('lastDonationFields').classList.toggle('hidden', never);
-  if (never) {
-    $('lastDonationMonth').value = '';
-    $('lastDonationYear').value = '';
-  }
-});
-on('profileForm', 'submit', async (event) => {
-  event.preventDefault();
-  const profile = {
-    fullName: $('fullName').value.trim(),
-    fatherName: $('fatherName').value.trim(),
-    bloodGroup: $('bloodGroup').value,
-    address: $('address').value.trim(),
-    mobile: $('mobile').value.replace(/\D/g, ''),
-    lastDonationMonth: $('lastDonationMonth').value,
-    lastDonationYear: $('lastDonationYear').value,
-    neverDonatedBefore: $('neverDonatedBefore').checked,
-    consent: $('consent').checked
-  };
-  if (!profile.fullName || !profile.fatherName || !profile.bloodGroup || !profile.address ||
-      !/^[6-9]\d{9}$/.test(profile.mobile) ||
-      (!profile.neverDonatedBefore && (!profile.lastDonationMonth || !profile.lastDonationYear)) ||
-      !profile.consent) {
-    setStatus('Complete all required fields, enter a valid 10-digit mobile number, provide last donation month/year or select never donated, and accept consent.', 'error');
-    return;
-  }
-  $('saveProfile').disabled = true;
-  try {
-    const result = await api('saveProfile', { profile });
-    renderProfile(result.profile);
-    setStatus('Your donor profile has been saved successfully.', 'success');
-    if (result.profile.isAdmin) await loadAdmin();
-  } catch (error) {
-    setStatus(error.message, 'error');
-  } finally {
-    $('saveProfile').disabled = false;
-  }
-});
-on('editProfile', 'click', () => {
-  fillForm(currentProfile);
-  showStep('profileStep');
-  setStatus('Update your details and save.');
-});
-on('logout', 'click', () => {
-  clearSession();
-  currentProfile = null;
-  $('adminSection').classList.add('hidden');
-  $('otpStep').classList.add('hidden');
-  $('otp').value = '';
-  $('email').value = '';
-  showStep('authStep');
-  setStatus('You have been logged out.', 'success');
-});
+function logout() {
+  token = ""; localStorage.removeItem(tokenKey);
+  hide("#profileSection"); hide("#adminSection"); show("#register"); show("#loginSection");
+  notify("You have been logged out.");
+}
 async function loadAdmin() {
   try {
-    const result = await api('listDonors');
-    adminDonors = result.donors || [];
-    renderDonors();
-  } catch (error) { setStatus(`Admin directory: ${error.message}`, 'error'); }
+    const donors = await api({ action: "listDonors", token });
+    $("#donorRows").innerHTML = donors.map(d => `<tr><td>${escapeHtml(d.donorId)}</td><td>${escapeHtml(d.fullName)}</td><td>${escapeHtml(d.bloodGroup)}</td><td>${escapeHtml(d.mobile)}</td><td>${escapeHtml(d.city)}</td><td>${escapeHtml(d.availableToDonate)}</td></tr>`).join("");
+    show("#adminSection");
+  } catch (_) { hide("#adminSection"); }
 }
-function renderDonors() {
-  const q = $('adminSearch').value.trim().toLowerCase();
-  const blood = $('adminBlood').value;
-  const filtered = adminDonors.filter(d =>
-    (!blood || d.bloodGroup === blood) &&
-    (!q || [d.fullName, d.fatherName, d.mobile, d.address, d.email].some(v => String(v || '').toLowerCase().includes(q)))
-  );
-  $('donorCount').textContent = `${filtered.length} donor${filtered.length === 1 ? '' : 's'}`;
-  $('donorRows').innerHTML = filtered.length ? filtered.map(d => `
-    <tr>
-      <td><strong>${escapeHtml(d.fullName)}</strong></td>
-      <td>${escapeHtml(d.fatherName)}</td>
-      <td><span class="blood-tag">${escapeHtml(d.bloodGroup)}</span></td>
-      <td><a href="tel:${escapeHtml(d.mobile)}">${escapeHtml(d.mobile)}</a></td>
-      <td>${escapeHtml(d.address)}</td>
-      <td>${escapeHtml(d.createdAt || '')}</td>
-    </tr>`).join('') : '<tr><td colspan="6" class="empty-cell">No matching donors found.</td></tr>';
+function escapeHtml(v) {
+  return String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 }
-on('refreshAdmin', 'click', loadAdmin);
-on('adminSearch', 'input', renderDonors);
-on('adminBlood', 'change', renderDonors);
-function scrollToForm() { $('register').scrollIntoView({ behavior: 'smooth' }); }
-on('heroRegister', 'click', scrollToForm);
-on('heroLogin', 'click', scrollToForm);
-on('loginNav', 'click', scrollToForm);
 
-validateConfig();
-if (sessionToken) {
-  $('email').value = currentEmail;
-  $('verifiedEmail').textContent = currentEmail;
-  $('memberEmail').textContent = currentEmail;
-  loadProfile();
-} else {
-  showStep('authStep');
+$("#registerForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const form = e.currentTarget, data = formObject(form);
+  if (!form.elements.consent.checked) return setMessage("#registerMessage", "Please accept the consent.", true);
+  setBusy(form, true, "Creating profile...");
+  try {
+    const profile = { ...data }; delete profile.email; delete profile.password; delete profile.consent;
+    const result = await api({ action: "register", email: data.email, password: data.password, profile });
+    token = result.token; localStorage.setItem(tokenKey, token);
+    form.reset(); showLoggedIn(result.profile); notify("Registration successful. Your Donor ID is " + result.profile.donorId);
+  } catch (err) { setMessage("#registerMessage", err.message, true); }
+  finally { setBusy(form, false); }
+});
+
+$("#loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const form = e.currentTarget, data = formObject(form);
+  setBusy(form, true, "Signing in...");
+  try {
+    const result = await api({ action: "login", email: data.email, password: data.password });
+    token = result.token; localStorage.setItem(tokenKey, token);
+    form.reset(); showLoggedIn(result.profile); notify("Login successful.");
+  } catch (err) { setMessage("#loginMessage", err.message, true); }
+  finally { setBusy(form, false); }
+});
+
+$("#profileForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const form = e.currentTarget, profile = formObject(form);
+  setBusy(form, true, "Saving...");
+  try {
+    const saved = await api({ action: "saveProfile", token, profile });
+    fillProfile(form, saved); setMessage("#profileMessage", "Profile updated successfully.");
+  } catch (err) { setMessage("#profileMessage", err.message, true); }
+  finally { setBusy(form, false); }
+});
+
+$("#logoutBtn").addEventListener("click", logout);
+$("#navLogin").addEventListener("click", () => $("#loginSection").scrollIntoView({behavior:"smooth"}));
+$("#heroLogin").addEventListener("click", () => $("#loginSection").scrollIntoView({behavior:"smooth"}));
+
+if (token) {
+  api({ action: "getProfile", token })
+    .then(showLoggedIn)
+    .catch(() => { token = ""; localStorage.removeItem(tokenKey); });
 }
