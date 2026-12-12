@@ -1,4 +1,3 @@
-
 export const firebaseConfig = {
   apiKey: "AIzaSyBfQxvOi2vQiQ4HxP3N9ue13ionEnCQr6I",
   authDomain: "savelife-51200.firebaseapp.com",

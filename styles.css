@@ -18,3 +18,5 @@
   color: #fff;
   border-color: #b91c2c;
 }
+#lastDonationFields { margin-top: 4px; }
+#neverDonatedBefore { accent-color: var(--red); }

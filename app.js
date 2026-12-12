@@ -1,4 +1,3 @@
-
 import { firebaseConfig, APPS_SCRIPT_URL } from './config.example.js';
 
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
@@ -227,7 +226,10 @@ function renderProfile(profile) {
     ["Father's name", profile.fatherName],
     ['Blood group', profile.bloodGroup],
     ['Address', profile.address],
-    ['Mobile', profile.mobile]
+    ['Mobile', profile.mobile],
+    ['Last blood donation', profile.neverDonatedBefore
+      ? 'Never donated before'
+      : `${profile.lastDonationMonth || ''} ${profile.lastDonationYear || ''}`.trim()]
   ];
 
   $('profileSummary').innerHTML = rows.map(([label, value]) =>
@@ -249,7 +251,20 @@ function fillForm(profile = {}) {
   $('address').value = profile.address || '';
   $('mobile').value = profile.mobile || '';
   $('consent').checked = Boolean(profile.consent);
+  $('neverDonatedBefore').checked = Boolean(profile.neverDonatedBefore);
+  $('lastDonationMonth').value = profile.lastDonationMonth || '';
+  $('lastDonationYear').value = profile.lastDonationYear || '';
+  $('lastDonationFields').classList.toggle('hidden', Boolean(profile.neverDonatedBefore));
 }
+
+on('neverDonatedBefore', 'change', () => {
+  const never = $('neverDonatedBefore').checked;
+  $('lastDonationFields').classList.toggle('hidden', never);
+  if (never) {
+    $('lastDonationMonth').value = '';
+    $('lastDonationYear').value = '';
+  }
+});
 
 on('profileForm', 'submit', async (event) => {
   event.preventDefault();
@@ -272,7 +287,7 @@ on('profileForm', 'submit', async (event) => {
     !profile.consent
   ) {
     setStatus(
-      'Complete all fields, enter a valid 10-digit mobile number and accept consent.',
+      'Complete all required fields, enter a valid 10-digit mobile number, provide last donation month/year or select never donated, and accept consent.',
       'error'
     );
     return;
